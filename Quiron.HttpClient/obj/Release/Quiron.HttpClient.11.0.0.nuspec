@@ -1,0 +1,33 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd">
+  <metadata>
+    <id>Quiron.HttpClient</id>
+    <version>11.0.0</version>
+    <authors>EliasRMJ</authors>
+    <license type="expression">MIT</license>
+    <licenseUrl>https://licenses.nuget.org/MIT</licenseUrl>
+    <icon>quiron-package.png</icon>
+    <readme>README.md</readme>
+    <description>Project created to group endpoint call methods to facilitate the development and consumption of APIs.</description>
+    <releaseNotes>Update package with latest features and bug fixes.</releaseNotes>
+    <copyright>MIT</copyright>
+    <tags>quiron,http,client,api</tags>
+    <repository type="git" url="https://github.com/EliasRMJ/Quiron.HttpClient" commit="00b713db9a0d0953f60b761ac1f2d1762a5f594b" />
+    <dependencies>
+      <group targetFramework="net11.0">
+        <dependency id="Microsoft.Extensions.Http.Polly" version="11.0.1" exclude="Build,Analyzers" />
+        <dependency id="Newtonsoft.Json" version="13.0.4" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+    <contentFiles>
+      <files include="any/net11.0/quiron-package.ico" buildAction="Content" />
+    </contentFiles>
+  </metadata>
+  <files>
+    <file src="C:\Meus Projetos GUI\SGS V_W\Quiron.HttpClient\Quiron.HttpClient\bin\Release\net11.0\Quiron.HttpClient.dll" target="lib\net11.0\Quiron.HttpClient.dll" />
+    <file src="C:\Meus Projetos GUI\SGS V_W\Quiron.HttpClient\Quiron.HttpClient\quiron-package.ico" target="content\quiron-package.ico" />
+    <file src="C:\Meus Projetos GUI\SGS V_W\Quiron.HttpClient\Quiron.HttpClient\quiron-package.ico" target="contentFiles\any\net11.0\quiron-package.ico" />
+    <file src="C:\Meus Projetos GUI\SGS V_W\Quiron.HttpClient\Quiron.HttpClient\quiron-package.png" target="\quiron-package.png" />
+    <file src="C:\Meus Projetos GUI\SGS V_W\Quiron.HttpClient\README.md" target="\README.md" />
+  </files>
+</package>

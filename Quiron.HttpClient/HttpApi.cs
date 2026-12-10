@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
@@ -6,11 +7,16 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Quiron.HttpClient
 {
-    public abstract class HttpApi(System.Net.Http.HttpClient httpClient) : IHttpApi
+    public abstract class HttpApi(System.Net.Http.HttpClient httpClient)
+        : IHttpApi
     {
         protected const string _CERTIFICATE_HEADER = "X-Certificate";
         protected const string _CLIENT_ID_HEADER = "X-Client-Id";
         protected const string _CLIENT_SECRET_HEADER = "X-Client-Secret";
+
+        protected const string _USER_HEADER = "X-User";
+        protected const string _PWD_HEADER = "X-PWD";
+        protected const string _DOMAIN_HEADER = "X-Domain";
 
         protected virtual string? BaseDomain { get; set; }
         protected virtual int Timeout => 45;
@@ -20,10 +26,21 @@ namespace Quiron.HttpClient
             { "Accept-Encoding", "gzip,deflate,br" },
             { "Connection", "keep-alive" }
         };
-        protected virtual JsonSerializerSettings JsonSerializerSettings => new() { NullValueHandling = NullValueHandling.Ignore };
+        protected virtual List<string>? HeaderKeysResponse => [];
+
+        public IEnumerable<HeaderResponseValues> HeaderValuesResponse => _headerValuesResponse;
+
+        protected virtual JsonSerializerSettings JsonSerializerSettings => new()
+        {
+            StringEscapeHandling = StringEscapeHandling.EscapeHtml,
+            NullValueHandling = NullValueHandling.Ignore,
+            ContractResolver = new CamelCasePropertyNamesContractResolver(),
+            Formatting = Formatting.Indented
+        };
 
         private bool _isConfigured = false;
         private readonly ConcurrentDictionary<string, System.Net.Http.HttpClient> _httpClients = new();
+        private readonly List<HeaderResponseValues> _headerValuesResponse = [];
 
         public void EnsureHttpClientReset()
         {
@@ -37,9 +54,9 @@ namespace Quiron.HttpClient
         }
 
         public async virtual Task<(byte[] content, string contentType)> DownloadAsync<T>(HttpMethod method
-            , string endPoint, object? obj = null, string? token = "")
+            , string endPoint, object? obj = null, string? scheme = "", string? token = "")
         {
-            using var request = CreateRequest(method, endPoint, token, obj, "multipart/form-data");
+            using var request = CreateRequest(method, endPoint, scheme, token, obj, "multipart/form-data");
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(Timeout));
 
             this.EnsureHttpClientConfigured();
@@ -56,17 +73,20 @@ namespace Quiron.HttpClient
             return (bytes, contentType);
         }
 
-        public async virtual Task<T?> GetObjectAsync<T>(string endPoint, string token)
-            => await SendAsync<T>(HttpMethod.Get, endPoint, token);
+        public async virtual Task<T?> GetObjectAsync<T>(string endPoint, string scheme, string token)
+            => await SendAsync<T>(HttpMethod.Get, endPoint, scheme, token, null);
 
-        public async virtual Task<T?> PostObjectAsync<T>(string endPoint, object obj, string? token = "")
-            => await SendAsync<T>(HttpMethod.Post, endPoint, token, obj);
+        public async virtual Task<T?> PostObjectAsync<T>(string endPoint, object obj, string? scheme = "", string? token = "")
+            => await SendAsync<T>(HttpMethod.Post, endPoint, scheme, token, obj);
 
-        public async virtual Task<T?> PatchObjectAsync<T>(string endPoint, object obj, string token)
-            => await SendAsync<T>(HttpMethod.Patch, endPoint, token, obj);
+        public async virtual Task<T?> PutObjectAsync<T>(string endPoint, object obj, string scheme, string token)
+            => await SendAsync<T>(HttpMethod.Put, endPoint, scheme, token, obj);
 
-        public async virtual Task<T?> PutObjectAsync<T>(string endPoint, object obj, string token)
-            => await SendAsync<T>(HttpMethod.Put, endPoint, token, obj);
+        public async virtual Task<T?> PatchObjectAsync<T>(string endPoint, object? obj, string scheme, string token)
+            => await SendAsync<T>(HttpMethod.Patch, endPoint, scheme, token, obj);
+
+        public async virtual Task<T?> DelObjectAsync<T>(string endPoint, object? obj, string scheme, string token)
+            => await SendAsync<T>(HttpMethod.Delete, endPoint, scheme, token, obj);
 
         private System.Net.Http.HttpClient HttpClientWithCertFactory(string certId
             , string certificate, string secret)
@@ -75,7 +95,7 @@ namespace Quiron.HttpClient
             {
                 var x509Certificate = X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(certificate), secret
                     , X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
-                
+
                 var handler = new HttpClientHandler();
                 handler.ClientCertificates?.Add(x509Certificate);
 
@@ -83,47 +103,81 @@ namespace Quiron.HttpClient
             });
         }
 
-        private HttpRequestMessage CreateRequest(HttpMethod method, string endPoint, string? token
+        private System.Net.Http.HttpClient HttpClientWithWAFactory(string user
+            , string pwd, string domain)
+        {
+            return this._httpClients.GetOrAdd(domain, _ =>
+            {
+                var credentials = new NetworkCredential(user, pwd, domain);
+                var handler = new HttpClientHandler { Credentials = credentials };
+
+                return new System.Net.Http.HttpClient(handler, disposeHandler: false);
+            });
+        }
+
+        private HttpRequestMessage CreateRequest(HttpMethod method, string endPoint, string? scheme, string? token
             , object? body = null, string contentType = "application/json")
         {
             var certificate = this.Headers.FirstOrDefault(find => find.Key == _CERTIFICATE_HEADER).Value;
             var clientId = this.Headers.FirstOrDefault(find => find.Key == _CLIENT_ID_HEADER).Value;
             var clientSecret = this.Headers.FirstOrDefault(find => find.Key == _CLIENT_SECRET_HEADER).Value;
-           
-            if (!string.IsNullOrEmpty(certificate) && 
-                !string.IsNullOrEmpty(clientId) && 
+
+            var user = this.Headers.FirstOrDefault(find => find.Key == _USER_HEADER).Value;
+            var pwd = this.Headers.FirstOrDefault(find => find.Key == _PWD_HEADER).Value;
+            var domain = this.Headers.FirstOrDefault(find => find.Key == _DOMAIN_HEADER).Value;
+
+            if (!string.IsNullOrEmpty(certificate) &&
+                !string.IsNullOrEmpty(clientId) &&
                 !string.IsNullOrEmpty(clientSecret))
                 httpClient = this.HttpClientWithCertFactory(clientId, certificate, clientSecret);
+            else if (!string.IsNullOrEmpty(user) &&
+                !string.IsNullOrEmpty(pwd) &&
+                !string.IsNullOrEmpty(domain))
+                httpClient = this.HttpClientWithWAFactory(user, pwd, domain);
 
             var request = new HttpRequestMessage(method, endPoint);
 
             var headersExclude = this.Headers.Where(find => find.Key != _CERTIFICATE_HEADER
                                                          && find.Key != _CLIENT_ID_HEADER
-                                                         && find.Key != _CLIENT_SECRET_HEADER);
+                                                         && find.Key != _CLIENT_SECRET_HEADER
+                                                         && find.Key != _USER_HEADER
+                                                         && find.Key != _PWD_HEADER
+                                                         && find.Key != _DOMAIN_HEADER);
             foreach (var header in headersExclude)
-               request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                request.Headers.TryAddWithoutValidation(header.Key, header.Value);
 
-            if (!string.IsNullOrWhiteSpace(token))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (!string.IsNullOrWhiteSpace(scheme) && !string.IsNullOrWhiteSpace(token))
+                request.Headers.Authorization = new AuthenticationHeaderValue(scheme, token);
 
             if (body is not null)
-                request.Content = new StringContent(!contentType.Contains("multipart") ? 
-                    JsonConvert.SerializeObject(body, new JsonSerializerSettings { NullValueHandling  = NullValueHandling.Ignore }) : 
+                request.Content = new StringContent(!contentType.Contains("multipart") ?
+                    JsonConvert.SerializeObject(body, JsonSerializerSettings) :
                     body?.ToString() ?? string.Empty
                     , System.Text.Encoding.UTF8, contentType);
 
             return request;
         }
 
-        private async Task<T?> SendAsync<T>(HttpMethod method, string endPoint, string? token
+        private async Task<T?> SendAsync<T>(HttpMethod method, string endPoint, string? scheme, string? token
             , object? body = null)
         {
-            using var request = CreateRequest(method, endPoint, token, body);
+            using var request = CreateRequest(method, endPoint, scheme, token, body, "application/json");
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(Timeout));
 
             EnsureHttpClientConfigured();
 
             var response = await httpClient.SendAsync(request, cts.Token);
+
+            if (response.StatusCode == HttpStatusCode.OK &&
+                this.HeaderKeysResponse is not null &&
+                this.HeaderKeysResponse.Count > 0)
+            {
+                foreach (var headerName in this.HeaderKeysResponse)
+                {
+                    if (response.Headers.TryGetValues(headerName, out var values))
+                        _headerValuesResponse.Add(new(headerName, values.FirstOrDefault()));
+                }
+            }
 
             return await TryThrowException<T>(response.StatusCode, endPoint, response);
         }
@@ -137,7 +191,7 @@ namespace Quiron.HttpClient
 
             httpClient.Timeout = TimeSpan.FromSeconds(this.Timeout);
             httpClient.BaseAddress = new Uri(this.BaseDomain);
-            
+
             _isConfigured = true;
         }
 

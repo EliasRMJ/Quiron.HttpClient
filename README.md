@@ -56,7 +56,8 @@ public static IAsyncPolicy<HttpResponseMessage> CircuitBreakerPolicy =>
                 .HandleTransientHttpError()
                 .CircuitBreakerAsync(
                     handledEventsAllowedBeforeBreaking: 5,
-                    durationOfBreak: TimeSpan.FromSeconds(25);
+                    durationOfBreak: TimeSpan.FromSeconds(25)
+                );
 
 public static IAsyncPolicy<HttpResponseMessage> ResiliencePolicy(ILogger? logger = null) =>
             Policy.WrapAsync(
