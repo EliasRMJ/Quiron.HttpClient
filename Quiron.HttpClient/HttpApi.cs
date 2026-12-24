@@ -29,6 +29,7 @@ namespace Quiron.HttpClient
         protected virtual List<string>? HeaderKeysResponse => [];
 
         public IEnumerable<HeaderResponseValues> HeaderValuesResponse => _headerValuesResponse;
+        public IEnumerable<HeaderRequestValues> HeaderValuesRequest => _headerValuesRequest;
 
         protected virtual JsonSerializerSettings JsonSerializerSettings => new()
         {
@@ -41,6 +42,12 @@ namespace Quiron.HttpClient
         private bool _isConfigured = false;
         private readonly ConcurrentDictionary<string, System.Net.Http.HttpClient> _httpClients = new();
         private readonly List<HeaderResponseValues> _headerValuesResponse = [];
+        private readonly List<HeaderRequestValues> _headerValuesRequest = [];
+
+        public void AddHeader(HeaderRequestValues header)
+        {
+            _headerValuesRequest.Add(header);
+        }
 
         public void EnsureHttpClientReset()
         {
@@ -75,18 +82,32 @@ namespace Quiron.HttpClient
 
         public async virtual Task<T?> GetObjectAsync<T>(string endPoint, string scheme, string token)
             => await SendAsync<T>(HttpMethod.Get, endPoint, scheme, token, null);
+        public async virtual Task<T?> GetObjectAsync<T>(string endPoint, string token)
+            => await SendAsync<T>(HttpMethod.Get, endPoint, null, token, null);
 
-        public async virtual Task<T?> PostObjectAsync<T>(string endPoint, object obj, string? scheme = "", string? token = "")
+        public async virtual Task<T?> PostObjectAsync<T>(string endPoint, object obj, string? scheme, string? token)
             => await SendAsync<T>(HttpMethod.Post, endPoint, scheme, token, obj);
+
+        public async virtual Task<T?> PostObjectAsync<T>(string endPoint, object obj, string? token)
+            => await SendAsync<T>(HttpMethod.Post, endPoint, null, token, obj);
 
         public async virtual Task<T?> PutObjectAsync<T>(string endPoint, object obj, string scheme, string token)
             => await SendAsync<T>(HttpMethod.Put, endPoint, scheme, token, obj);
 
+        public async virtual Task<T?> PutObjectAsync<T>(string endPoint, object obj, string token)
+            => await SendAsync<T>(HttpMethod.Put, endPoint, null, token, obj);
+
         public async virtual Task<T?> PatchObjectAsync<T>(string endPoint, object? obj, string scheme, string token)
             => await SendAsync<T>(HttpMethod.Patch, endPoint, scheme, token, obj);
 
+        public async virtual Task<T?> PatchObjectAsync<T>(string endPoint, object? obj, string token)
+            => await SendAsync<T>(HttpMethod.Patch, endPoint, null, token, obj);
+
         public async virtual Task<T?> DelObjectAsync<T>(string endPoint, object? obj, string scheme, string token)
             => await SendAsync<T>(HttpMethod.Delete, endPoint, scheme, token, obj);
+
+        public async virtual Task<T?> DelObjectAsync<T>(string endPoint, object? obj, string token)
+            => await SendAsync<T>(HttpMethod.Delete, endPoint, null, token, obj);
 
         private System.Net.Http.HttpClient HttpClientWithCertFactory(string certId
             , string certificate, string secret)
@@ -146,8 +167,12 @@ namespace Quiron.HttpClient
             foreach (var header in headersExclude)
                 request.Headers.TryAddWithoutValidation(header.Key, header.Value);
 
-            if (!string.IsNullOrWhiteSpace(scheme) && !string.IsNullOrWhiteSpace(token))
-                request.Headers.Authorization = new AuthenticationHeaderValue(scheme, token);
+            foreach (var header in this.HeaderValuesRequest)
+                request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+
+            var schemeDefault = string.IsNullOrWhiteSpace(scheme) ? "bearer" : scheme;
+            if (!string.IsNullOrWhiteSpace(schemeDefault) && !string.IsNullOrWhiteSpace(token))
+                request.Headers.Authorization = new AuthenticationHeaderValue(schemeDefault, token);
 
             if (body is not null)
                 request.Content = new StringContent(!contentType.Contains("multipart") ?
@@ -158,7 +183,7 @@ namespace Quiron.HttpClient
             return request;
         }
 
-        private async Task<T?> SendAsync<T>(HttpMethod method, string endPoint, string? scheme, string? token
+        private async Task<T?> SendAsync<T>(HttpMethod method, string endPoint, string? scheme = null, string? token = null
             , object? body = null)
         {
             using var request = CreateRequest(method, endPoint, scheme, token, body, "application/json");
